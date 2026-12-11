@@ -1,0 +1,28 @@
+# graspdoc
+
+**Use it when** a pick-and-place trial reports success but you doubt it, or fails and you want to know how.
+
+**What it does:** reads one trial record (true object poses, gripper gap, MTC result, planning-scene pose) and names the failure:
+`FALSE_SUCCESS`, `EMPTY_GRASP`, `NEVER_LIFTED`, `DROPPED_IN_TRANSIT`, `TIP_AFTER_PLACE`, `MISSED_TARGET`, `SCENE_MISMATCH`,
+`COLLISION_APPROACH`, each with a hint. Read-only, no ROS, no simulator. Judges by true pose through `~/shared_judge`
+(set `SHARED_JUDGE` to move it), never by what the controller logged.
+
+```
+python3 -m graspdoc trials.json     # exit 1 if any ERROR
+python3 -m pytest -q tests
+```
+
+Record fields are listed at the top of `graspdoc/core.py`.
+
+**Limits:** tests use synthetic trials written by the author; thresholds (3 cm lift, 2 cm scene, 30 deg tilt) are starting values,
+not derived from hardware; not yet run on real UR3 trial logs. Simulation only.
+
+## On the UR3 benchmark CSVs
+
+`python3 -m graspdoc --csv --quiet ~/UR3_ROS2_PICK_AND_PLACE/testing/benchmark_50picks_jitter5cm.csv`
+
+The CSVs have no start pose, so the pick point is assumed 0.20 m from the target (see `graspdoc/from_csv.py`). On the three files
+tried (46, 44 and 3 executed trials) the verdict agrees with the CSV `success` column on every trial. That is a consistency
+check, not new evidence. Here `FALSE_SUCCESS` means MTC reported success and the object ended 5 cm or more from the target
+(2F-140 cylinder file: 17 of 46; the cylinder results are withdrawn as a Gazebo contact artefact, see the UR3 docs).
+Finger gap and tilt are not in the CSVs, so `EMPTY_GRASP` and tilt-based `TIP_AFTER_PLACE` cannot fire from them.
