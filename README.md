@@ -1,11 +1,13 @@
 # graspdoc
 
+[![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE) ![python](https://img.shields.io/badge/python-3.9%2B-blue)
+
 **Use it when** a pick-and-place trial reports success but you doubt it, or fails and you want to know how.
 
 **What it does:** reads one trial record (true object poses, gripper gap, MTC result, planning-scene pose) and names the failure:
 `FALSE_SUCCESS`, `EMPTY_GRASP`, `NEVER_LIFTED`, `DROPPED_IN_TRANSIT`, `TIP_AFTER_PLACE`, `MISSED_TARGET`, `SCENE_MISMATCH`,
-`COLLISION_APPROACH`, each with a hint. Read-only, no ROS, no simulator. Judges by true pose through `~/shared_judge`
-(set `SHARED_JUDGE` to move it), never by what the controller logged.
+`COLLISION_APPROACH`, each with a hint. Read-only, no ROS, no simulator. Judges by true object pose (rules in `graspdoc/judge.py`, the same as the
+`shared_judge` place judge), never by what the controller logged. No dependencies beyond Python 3.
 
 ```
 python3 -m graspdoc trials.json     # exit 1 if any ERROR

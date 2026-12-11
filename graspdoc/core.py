@@ -1,4 +1,4 @@
-"""ROS-free diagnosis of one pick-and-place trial from true poses. Read-only: it never trusts what MTC reported.
+"""ROS-free diagnosis of one pick-and-place trial from true poses. Read-only: it never trusts what MTC reported. Judging rules live in judge.py.
 
 A trial is a dict (JSON-able):
   reported_success  bool   what the pipeline (MTC action result) said
@@ -12,12 +12,9 @@ A trial is a dict (JSON-able):
   tilt_deg          float  object tilt from upright at the end (optional)
 """
 import math
-import os
-import sys
 from dataclasses import dataclass
 
-sys.path.insert(0, os.environ.get("SHARED_JUDGE", os.path.expanduser("~/shared_judge")))
-from truepose import judge_place  # noqa: E402
+from .judge import judge_place
 
 ERROR, WARN = "ERROR", "WARN"
 LIFT_MIN, SCENE_TOL, TILT_MAX_DEG, DROP_MIN = 0.03, 0.02, 30.0, 0.03   # starting values, not from hardware
