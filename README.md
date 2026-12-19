@@ -19,6 +19,11 @@ Record fields are listed at the top of `graspdoc/core.py`.
 **Limits:** tests use synthetic trials written by the author; thresholds (3 cm lift, 2 cm scene, 30 deg tilt) are starting values,
 not derived from hardware; not yet run on real UR3 trial logs. Simulation only.
 
+## Tested on
+
+- 2026-12-18: `python3 -m graspdoc --csv --quiet` on `UR3_ROS2_PICK_AND_PLACE/testing/benchmark_50picks_jitter5cm.csv` (simulation data, saved file, no new run): 44 trials judged, 9 clean, 9 with `FALSE_SUCCESS`, 35 with `MISSED_TARGET`; no crash or wrong output seen. The other two CSVs mentioned below were tried earlier by the author and were not rerun on this date.
+- Unit tests (`python3 -m pytest -q tests`): 10 pass, 2026-12-18.
+
 ## On the UR3 benchmark CSVs
 
 `python3 -m graspdoc --csv --quiet ~/UR3_ROS2_PICK_AND_PLACE/testing/benchmark_50picks_jitter5cm.csv`
