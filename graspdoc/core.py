@@ -17,13 +17,14 @@ from dataclasses import dataclass
 from .judge import judge_place
 
 ERROR, WARN = "ERROR", "WARN"
-LIFT_MIN, SCENE_TOL, TILT_MAX_DEG, DROP_MIN = 0.03, 0.02, 30.0, 0.03   # starting values, not from hardware
+LIFT_MIN, SCENE_TOL, TILT_MAX_DEG, DROP_MIN, SLIP_MIN = 0.03, 0.02, 30.0, 0.03, 0.01   # starting values, not from hardware
 
 HINTS = {
     "FALSE_SUCCESS": "Pipeline said success but the object did not end where it should. Judge by true pose, not the action result.",
     "EMPTY_GRASP": "Fingers closed fully and the object never rose: grasp missed it. Check object pose error, TCP offset, grasp width.",
     "NEVER_LIFTED": "Object moved or stayed without being carried. Check finger contact and friction, and lift distance.",
     "DROPPED_IN_TRANSIT": "Object rose, then fell before release. Check grip force, grasp height on the object, transit speed.",
+    "SLIP_DURING_LIFT": "Object sagged a little before release (more than 1 cm, less than a full drop): the grip is marginal. Raise grip force or friction, slow the lift.",
     "TIP_AFTER_PLACE": "Object ended tilted or not at rest height: toppled on release. Check release height and place pose.",
     "MISSED_TARGET": "Object rested outside the place tolerance. Check place pose and object slip in the gripper.",
     "SCENE_MISMATCH": "Planning-scene object pose differs from true pose: perception or scene update is off, plans use a wrong object.",
@@ -70,6 +71,8 @@ def diagnose(t):
         before = [z for tt, z in zs if tt <= rt]
         if before and max(before) - before[-1] > DROP_MIN and max(before) - start[2] > LIFT_MIN:
             add(ERROR, "DROPPED_IN_TRANSIT", f"fell {max(before) - before[-1]:.3f} m before release at t={rt:.2f}")
+        elif before and max(before) - before[-1] > SLIP_MIN and max(before) - start[2] > LIFT_MIN:
+            add(WARN, "SLIP_DURING_LIFT", f"sagged {max(before) - before[-1]:.3f} m before release at t={rt:.2f}")
     tilt = t.get("tilt_deg")
     if v["reason"] == "object not resting at table height" or (tilt is not None and tilt > TILT_MAX_DEG):
         add(ERROR, "TIP_AFTER_PLACE", f"end z offset {end[2] - start[2]:+.3f} m" + (f", tilt {tilt:.0f} deg" if tilt is not None else ""))
@@ -81,6 +84,26 @@ def diagnose(t):
     if v["false_success"]:
         add(ERROR, "FALSE_SUCCESS", f"reported success; true outcome: {v['reason']}")
     return out
+
+
+REQUIRED = ("start", "end", "target_xy")
+
+
+def validate(t):
+    """List of problems with one trial record (empty if it can be judged)."""
+    bad = [f"missing field '{k}'" for k in REQUIRED if t.get(k) is None]
+    for k in ("start", "end", "scene_pose"):
+        v = t.get(k)
+        if v is not None and not (isinstance(v, (list, tuple)) and len(v) == 3 and all(isinstance(x, (int, float)) for x in v)):
+            bad.append(f"'{k}' must be [x, y, z] numbers")
+    v = t.get("target_xy")
+    if v is not None and not (isinstance(v, (list, tuple)) and len(v) == 2):
+        bad.append("'target_xy' must be [x, y]")
+    for k in ("object_z", "finger_gap"):
+        v = t.get(k)
+        if v is not None and not all(isinstance(p, (list, tuple)) and len(p) == 2 for p in v):
+            bad.append(f"'{k}' must be a list of [t, value] pairs")
+    return bad
 
 
 def wilson(k, n, z=1.96):
@@ -100,6 +123,9 @@ def main(argv=None):
     ap.add_argument("trials")
     ap.add_argument("--csv", action="store_true", help="input is a UR3 benchmark CSV (see from_csv.py for assumptions)")
     ap.add_argument("--closed-joint", type=float, help="finger_joint angle (rad) of a gripper closed on nothing, enables EMPTY_GRASP from a CSV")
+    ap.add_argument("--validate", action="store_true", help="only check that the records have the needed fields, then exit")
+    ap.add_argument("--summary", action="store_true", help="per-code counts with 95%% Wilson intervals")
+    ap.add_argument("--sweep-tol", type=float, nargs="+", metavar="M", help="re-judge with each place tolerance (m) and print the clean count")
     ap.add_argument("--quiet", action="store_true", help="print only a summary of finding counts")
     a = ap.parse_args(argv)
     if a.csv:
@@ -108,6 +134,19 @@ def main(argv=None):
     else:
         data = json.load(open(a.trials))
     data = data if isinstance(data, list) else [data]
+    if a.validate:
+        n = 0
+        for i, t in enumerate(data):
+            for p in validate(t):
+                n += 1
+                print(f"trial {t.get('trial', i)}: {p}")
+        print(f"{len(data)} records, {n} problems")
+        return 1 if n else 0
+    if a.sweep_tol:
+        for tol in a.sweep_tol:
+            c = sum(not diagnose({**t, "tol": tol}) for t in data)
+            print(f"tol {tol:.3f} m: clean {c}/{len(data)}")
+        return 0
     bad, counts, clean = 0, {}, 0
     for i, t in enumerate(data):
         fs = diagnose(t)
@@ -122,5 +161,9 @@ def main(argv=None):
     lo, hi = wilson(clean, len(data))
     print(f"clean (no finding) {clean}/{len(data)}, 95% Wilson interval {lo:.2f}-{hi:.2f}"
           + ("; fewer than 20 trials, do not quote a rate" if len(data) < 20 else ""))
+    if a.summary:
+        for k, v in sorted(counts.items()):
+            lo, hi = wilson(v, len(data))
+            print(f"  {k:20} {v:4}/{len(data)}  {lo:.2f}-{hi:.2f}")
     print(f"{len(data)} trials judged, {bad} with an ERROR; " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
     return 1 if bad else 0

@@ -14,7 +14,10 @@ python3 -m graspdoc trials.json     # exit 1 if any ERROR
 python3 -m pytest -q tests
 ```
 
-Record fields are listed at the top of `graspdoc/core.py`.
+Record fields are listed at the top of `graspdoc/core.py`; a working example is `tests/example_trial.json`.
+Extra flags: `--validate` (check fields only), `--summary` (per-code counts with Wilson intervals), `--sweep-tol 0.02 0.05 0.08` (clean count at each place tolerance).
+
+Rough mapping to public failure vocabularies (names differ, meanings overlap): `EMPTY_GRASP` is a missed or incomplete grasp, `SLIP_DURING_LIFT` and `DROPPED_IN_TRANSIT` are slip or drop, `MISSED_TARGET` and `TIP_AFTER_PLACE` are placement errors, `COLLISION_APPROACH` is a planning or collision error.
 
 **Limits:** tests use synthetic trials written by the author; thresholds (3 cm lift, 2 cm scene, 30 deg tilt) are starting values,
 not derived from hardware; not yet run on real UR3 trial logs. Simulation only.
@@ -33,3 +36,13 @@ tried (46, 44 and 3 executed trials) the verdict agrees with the CSV `success` c
 check, not new evidence. Here `FALSE_SUCCESS` means MTC reported success and the object ended 5 cm or more from the target
 (2F-140 cylinder file: 17 of 46; the cylinder results are withdrawn as a Gazebo contact artefact, see the UR3 docs).
 Finger gap and tilt are not in the CSVs, so `EMPTY_GRASP` and tilt-based `TIP_AFTER_PLACE` cannot fire from them.
+
+## Works well with
+
+| Repo | How |
+|---|---|
+| [armdoc](https://github.com/darshmenon/armdoc) | check the arm itself first |
+| [UR3_ROS2_PICK_AND_PLACE](https://github.com/darshmenon/UR3_ROS2_PICK_AND_PLACE) | grasping stack to diagnose |
+| [forcetrace](https://github.com/darshmenon/forcetrace) | force data for failed grasps |
+
+More robotics tools and stacks: [github.com/darshmenon](https://github.com/darshmenon?tab=repositories). If this helps you, a star on the repos you use is appreciated.

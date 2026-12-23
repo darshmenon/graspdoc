@@ -66,3 +66,22 @@ def test_wilson():
     lo, hi = wilson(9, 44)
     assert 0.10 < lo < 0.21 < hi < 0.35
     assert wilson(0, 0) == (0.0, 1.0)
+
+
+def test_example_record_is_valid_and_clean():
+    import json, pathlib
+    from graspdoc.core import validate
+    t = json.load(open(pathlib.Path(__file__).parent / "example_trial.json"))
+    assert validate(t) == [] and diagnose(t) == []
+
+
+def test_validate_reports_bad_fields():
+    from graspdoc.core import validate
+    assert validate({"start": [0, 0], "end": [0, 0, 0]}) == ["missing field 'target_xy'", "'start' must be [x, y, z] numbers"]
+
+
+def test_slip_during_lift_is_a_warning_not_a_drop():
+    t = dict(reported_success=True, start=[0, 0, 0], end=[0.3, 0, 0], target_xy=[0.3, 0], tol=0.03,
+             object_z=[[0, 0], [1, 0.10], [2, 0.085], [3, 0]], release_t=2.5)
+    codes = {f.code for f in diagnose(t)}
+    assert "SLIP_DURING_LIFT" in codes and "DROPPED_IN_TRANSIT" not in codes

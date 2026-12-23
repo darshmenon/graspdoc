@@ -1,0 +1,5 @@
+{"trial": "example", "reported_success": true, "mtc_error": "",
+ "start": [0.30, 0.00, 0.02], "end": [0.45, 0.10, 0.02], "target_xy": [0.45, 0.10], "tol": 0.03,
+ "object_z": [[0, 0.02], [1, 0.12], [2, 0.12], [3, 0.02]], "release_t": 2.5,
+ "finger_gap": [[0, 0.08], [0.5, 0.03], [3, 0.08]], "closed_gap": 0.0,
+ "scene_pose": [0.30, 0.00, 0.02], "tilt_deg": 1.0}
