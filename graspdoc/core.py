@@ -10,6 +10,8 @@ A trial is a dict (JSON-able):
   finger_gap        [[t,gap],...] gripper opening in m (optional);  closed_gap  gap when closed on nothing
   scene_pose        [x,y,z] object pose in the MoveIt planning scene at pick time (optional)
   tilt_deg          float  object tilt from upright at the end (optional)
+  unknown           list   what was not measured: "lift", "xy", "z" (optional); judgments needing it are skipped,
+                           and the matching numbers in the record are placeholders
 """
 import math
 from dataclasses import dataclass
@@ -47,6 +49,14 @@ def _xy(a, b):
     return math.hypot(a[0] - b[0], a[1] - b[1])
 
 
+NOT_JUDGED = {"lift": "lift, empty grasp, drop", "xy": "target miss", "z": "end height"}
+
+
+def not_judged(t):
+    """What could not be judged in this trial, in words ("" when everything was measured)."""
+    return "; ".join(v for k, v in NOT_JUDGED.items() if k in (t.get("unknown") or ()))
+
+
 def diagnose(t):
     out = []
     add = lambda lvl, code, msg: out.append(Finding(lvl, code, msg))
@@ -56,13 +66,21 @@ def diagnose(t):
     err = (t.get("mtc_error") or "").lower()
     if any(k in err for k in ("collision", "no valid", "invalid_motion_plan", "no_ik", "ik failed")):
         add(ERROR, "COLLISION_APPROACH", f"MTC error: {t['mtc_error']}")
-    zs = t.get("object_z") or []
+    unknown = t.get("unknown") or ()
+    zs = [] if "lift" in unknown else t.get("object_z") or []
+    before_pose, after_pose = start, end
+    if "xy" in unknown:   # judge as if on target, from a start far enough away to count as moved
+        before_pose = [t["target_xy"][0] + 1.0, t["target_xy"][1], start[2]]
+        after_pose = [*t["target_xy"], end[2]]
+    if "z" in unknown:
+        after_pose = [after_pose[0], after_pose[1], start[2]]
     max_z = max([z for _, z in zs], default=max(start[2], end[2]))
-    v = judge_place(start, end, t["target_xy"], t.get("tol", 0.03), max_z=max_z, reported=bool(t.get("reported_success")))
+    v = judge_place(before_pose, after_pose, t["target_xy"], t.get("tol", 0.03), max_z=max_z,
+                    reported=bool(t.get("reported_success")), require_lift="lift" not in unknown)
     gap = t.get("finger_gap") or []
     closed = t.get("closed_gap")
     # empty grasp: object never rose AND fingers closed to (near) their empty limit
-    if closed is not None and gap and max_z - start[2] <= LIFT_MIN and min(g for _, g in gap) <= closed + 0.003:
+    if "lift" not in unknown and closed is not None and gap and max_z - start[2] <= LIFT_MIN and min(g for _, g in gap) <= closed + 0.003:
         add(ERROR, "EMPTY_GRASP", f"fingers closed to {min(g for _, g in gap):.3f} m, object peak rise {max_z - start[2]:.3f} m")
     elif v["reason"] == "object never lifted":
         add(ERROR, "NEVER_LIFTED", f"peak rise {max_z - start[2]:.3f} m")
@@ -75,7 +93,8 @@ def diagnose(t):
             add(WARN, "SLIP_DURING_LIFT", f"sagged {max(before) - before[-1]:.3f} m before release at t={rt:.2f}")
     tilt = t.get("tilt_deg")
     if v["reason"] == "object not resting at table height" or (tilt is not None and tilt > TILT_MAX_DEG):
-        add(ERROR, "TIP_AFTER_PLACE", f"end z offset {end[2] - start[2]:+.3f} m" + (f", tilt {tilt:.0f} deg" if tilt is not None else ""))
+        add(ERROR, "TIP_AFTER_PLACE", ("end height not measured" if "z" in unknown else f"end z offset {end[2] - start[2]:+.3f} m")
+            + (f", tilt {tilt:.0f} deg" if tilt is not None else ""))
     if v["reason"] == "object outside the target tolerance":
         add(WARN, "MISSED_TARGET", f"{_xy(end, t['target_xy']):.3f} m from target (tol {t.get('tol', 0.03)})")
     sp = t.get("scene_pose")
@@ -127,12 +146,19 @@ def main(argv=None):
     ap.add_argument("--summary", action="store_true", help="per-code counts with 95%% Wilson intervals")
     ap.add_argument("--sweep-tol", type=float, nargs="+", metavar="M", help="re-judge with each place tolerance (m) and print the clean count")
     ap.add_argument("--quiet", action="store_true", help="print only a summary of finding counts")
+    ap.add_argument("--unknown-missing", action="store_true",
+                    help="with --csv: an empty or missing lifted_m or error value means not measured, not zero")
     a = ap.parse_args(argv)
-    if a.csv:
-        from .from_csv import trials
-        data = trials(a.trials, closed_joint=a.closed_joint)
-    else:
-        data = json.load(open(a.trials))
+    if a.unknown_missing and not a.csv:
+        ap.error("--unknown-missing only applies to --csv")
+    try:
+        if a.csv:
+            from .from_csv import trials
+            data = trials(a.trials, closed_joint=a.closed_joint, unknown_missing=a.unknown_missing)
+        else:
+            data = json.load(open(a.trials))
+    except (OSError, json.JSONDecodeError) as exc:
+        ap.error(f"cannot read {a.trials}: {exc}")
     data = data if isinstance(data, list) else [data]
     if a.validate:
         n = 0
@@ -144,23 +170,28 @@ def main(argv=None):
         return 1 if n else 0
     if a.sweep_tol:
         for tol in a.sweep_tol:
-            c = sum(not diagnose({**t, "tol": tol}) for t in data)
+            c = sum(not diagnose({**t, "tol": tol}) and not not_judged(t) for t in data)
             print(f"tol {tol:.3f} m: clean {c}/{len(data)}")
         return 0
-    bad, counts, clean = 0, {}, 0
+    bad, counts, clean, partial = 0, {}, 0, 0
     for i, t in enumerate(data):
         fs = diagnose(t)
         bad += any(f.level == ERROR for f in fs)
-        clean += not fs
+        skipped = not_judged(t)
+        clean += not fs and not skipped
+        partial += bool(skipped)
         for f in fs:
             counts[f.code] = counts.get(f.code, 0) + 1
         if not a.quiet:
-            print(f"trial {t.get('trial', i)}: " + ("ok" if not fs else ""))
+            head = "" if fs else "no finding" if skipped else "ok"
+            print(f"trial {t.get('trial', i)}: {head}" + (f" (not judged: {skipped})" if skipped else ""))
             for f in fs:
                 print("  " + str(f))
     lo, hi = wilson(clean, len(data))
     print(f"clean (no finding) {clean}/{len(data)}, 95% Wilson interval {lo:.2f}-{hi:.2f}"
           + ("; fewer than 20 trials, do not quote a rate" if len(data) < 20 else ""))
+    if partial:
+        print(f"{partial} trials had something not judged; they are not counted as clean")
     if a.summary:
         for k, v in sorted(counts.items()):
             lo, hi = wilson(v, len(data))

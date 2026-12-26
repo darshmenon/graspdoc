@@ -85,3 +85,49 @@ def test_slip_during_lift_is_a_warning_not_a_drop():
              object_z=[[0, 0], [1, 0.10], [2, 0.085], [3, 0]], release_t=2.5)
     codes = {f.code for f in diagnose(t)}
     assert "SLIP_DURING_LIFT" in codes and "DROPPED_IN_TRANSIT" not in codes
+
+
+def csv_trials(tmp_path, rows, **kw):
+    from graspdoc.from_csv import trials
+    p = tmp_path / "u.csv"
+    p.write_text("trial,executed,success,error_xy_m,error_z_m,lifted_m\n" + rows)
+    return trials(str(p), **kw)
+
+
+def test_empty_lift_is_zero_by_default_and_unknown_when_asked(tmp_path):
+    from graspdoc.core import not_judged
+    rows = "1,True,True,0.01,0.0,\n"
+    assert {f.code for f in diagnose(csv_trials(tmp_path, rows)[0])} == {"NEVER_LIFTED", "FALSE_SUCCESS"}
+    t = csv_trials(tmp_path, rows, unknown_missing=True)[0]
+    assert diagnose(t) == [] and not_judged(t) == "lift, empty grasp, drop"
+
+
+def test_unknown_lift_still_judges_the_position(tmp_path):
+    t = csv_trials(tmp_path, "1,True,False,0.3,0.0,nan\n", unknown_missing=True)[0]
+    assert {f.code for f in diagnose(t)} == {"MISSED_TARGET", "FALSE_SUCCESS"}
+
+
+def test_unknown_errors_skip_miss_and_height(tmp_path):
+    t = csv_trials(tmp_path, "1,True,True,,,0.1\n", unknown_missing=True)[0]
+    assert t["unknown"] == ["xy", "z"] and diagnose(t) == []
+    t = csv_trials(tmp_path, "1,True,True,,,0.0\n", unknown_missing=True)[0]
+    assert {f.code for f in diagnose(t)} == {"NEVER_LIFTED", "FALSE_SUCCESS"}
+
+
+def test_absent_columns_are_unknown_and_not_counted_clean(tmp_path, capsys):
+    from graspdoc.core import main
+    p = tmp_path / "u.csv"
+    p.write_text("trial,executed,success\n1,True,True\n")
+    assert main([str(p), "--csv", "--unknown-missing"]) == 0
+    out = capsys.readouterr().out
+    assert "trial 1: no finding (not judged: lift" in out and "clean (no finding) 0/1" in out
+
+
+def test_unreadable_input_is_a_message_not_a_traceback(tmp_path, capsys):
+    import pytest
+    from graspdoc.core import main
+    (tmp_path / "bad.json").write_text("{")
+    for name in ("missing.json", "bad.json"):
+        with pytest.raises(SystemExit) as e:
+            main([str(tmp_path / name)])
+        assert e.value.code == 2 and "cannot read" in capsys.readouterr().err

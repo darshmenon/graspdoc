@@ -14,6 +14,9 @@ python3 -m graspdoc trials.json     # exit 1 if any ERROR
 python3 -m pytest -q tests
 ```
 
+If a benchmark CSV did not measure lift or position, add `--unknown-missing` to `--csv`: empty, `nan` or absent `lifted_m`
+and error values are then reported as "not judged" instead of read as zero, and those trials are not counted as clean.
+
 Record fields are listed at the top of `graspdoc/core.py`; a working example is `tests/example_trial.json`.
 Extra flags: `--validate` (check fields only), `--summary` (per-code counts with Wilson intervals), `--sweep-tol 0.02 0.05 0.08` (clean count at each place tolerance).
 
