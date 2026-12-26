@@ -22,6 +22,13 @@ Rough mapping to public failure vocabularies (names differ, meanings overlap): `
 **Limits:** tests use synthetic trials written by the author; thresholds (3 cm lift, 2 cm scene, 30 deg tilt) are starting values,
 not derived from hardware; not yet run on real UR3 trial logs. Simulation only.
 
+## Install
+
+```bash
+pip install git+https://github.com/darshmenon/graspdoc
+graspdoc --help
+```
+
 ## Tested on
 
 - 2026-12-18: `python3 -m graspdoc --csv --quiet` on `UR3_ROS2_PICK_AND_PLACE/testing/benchmark_50picks_jitter5cm.csv` (simulation data, saved file, no new run): 44 trials judged, 9 clean, 9 with `FALSE_SUCCESS`, 35 with `MISSED_TARGET`; no crash or wrong output seen. The other two CSVs mentioned below were tried earlier by the author and were not rerun on this date.

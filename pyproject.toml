@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "graspdoc"
+version = "0.1.0"
+authors = [{name = "darshmenon"}]
+description = "Name why a pick-and-place trial failed or falsely succeeded from one trial record"
+readme = "README.md"
+requires-python = ">=3.8"
+license = {text = "Apache-2.0"}
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/darshmenon/graspdoc"
+Issues = "https://github.com/darshmenon/graspdoc/issues"
+
+[project.scripts]
+graspdoc = "graspdoc.core:main"
+
+[tool.setuptools]
+packages = ["graspdoc"]
